@@ -216,6 +216,159 @@ Phase 1: Discovery        Phase 2: Recovery         Phase 3: Hardening
 
 ---
 
+## 🔧 Terraformer Commands Used
+
+### Install Terraformer
+
+```bash
+# macOS
+brew install terraformer
+
+# Linux (amd64)
+curl -LO https://github.com/GoogleCloudPlatform/terraformer/releases/download/0.8.24/terraformer-azure-linux-amd64
+chmod +x terraformer-azure-linux-amd64
+sudo mv terraformer-azure-linux-amd64 /usr/local/bin/terraformer
+
+# Verify installation
+terraformer version
+```
+
+### Set Azure Credentials
+
+```bash
+# Option 1: Service Principal (recommended for automation)
+export ARM_SUBSCRIPTION_ID="your-subscription-id"
+export ARM_CLIENT_ID="your-client-id"
+export ARM_CLIENT_SECRET="your-client-secret"
+export ARM_TENANT_ID="your-tenant-id"
+
+# Option 2: Azure CLI auth (for local dev)
+az login
+az account set --subscription "your-subscription-id"
+```
+
+### Import All Resources from a Resource Group
+
+```bash
+# Import everything from a specific resource group
+terraformer import azure \
+  --resources=resource_group,virtual_network,subnet,network_security_group,storage_account,virtual_machine,disk,network_interface,kubernetes_cluster \
+  --resource-group "rg-insurance-ai-prod" \
+  --output ./generated
+
+# This creates:
+# ./generated/azurerm/
+# ├── resource_group/
+# │   ├── resource_group.tf
+# │   ├── outputs.tf
+# │   ├── provider.tf
+# │   └── terraform.tfstate
+# ├── virtual_network/
+# ├── subnet/
+# └── ... (one folder per resource type)
+```
+
+### Import Specific Resource Types Only
+
+```bash
+# Import only AKS clusters
+terraformer import azure \
+  --resources=kubernetes_cluster \
+  --resource-group "rg-insurance-ai-prod"
+
+# Import only networking resources
+terraformer import azure \
+  --resources=virtual_network,subnet,network_security_group \
+  --resource-group "rg-insurance-ai-prod"
+
+# Import only storage
+terraformer import azure \
+  --resources=storage_account,storage_container \
+  --resource-group "rg-insurance-ai-prod"
+
+# Import only compute (VMs + NICs)
+terraformer import azure \
+  --resources=virtual_machine,network_interface,disk,public_ip \
+  --resource-group "rg-insurance-ai-prod"
+```
+
+### Import from Multiple Resource Groups
+
+```bash
+# Import from all resource groups in the subscription
+terraformer import azure \
+  --resources=resource_group,virtual_network,kubernetes_cluster \
+  --resource-group "" \
+  --filter "azurerm_resource_group=rg-insurance-ai-dev:rg-insurance-ai-qa:rg-insurance-ai-prod"
+```
+
+### Post-Import: Validate Generated Code
+
+```bash
+cd generated/azurerm/resource_group
+
+# Initialize Terraform with the generated state
+terraform init
+
+# Verify state matches live infrastructure (should show NO changes)
+terraform plan
+# ✅ Expected output: "No changes. Your infrastructure matches the configuration."
+```
+
+### State Migration: Flat → Modular
+
+```bash
+# After refactoring generated code into modules, move state entries:
+
+# Move resource group
+terraform state mv \
+  'azurerm_resource_group.tfer--rg-insurance-ai-prod' \
+  'module.resource_group.azurerm_resource_group.this'
+
+# Move VNet
+terraform state mv \
+  'azurerm_virtual_network.tfer--vnet-insurance-ai-prod' \
+  'module.networking.azurerm_virtual_network.this'
+
+# Move subnets
+terraform state mv \
+  'azurerm_subnet.tfer--snet-aks' \
+  'module.networking.azurerm_subnet.subnets["snet-aks"]'
+
+# Move AKS cluster
+terraform state mv \
+  'azurerm_kubernetes_cluster.tfer--aks-insurance-ai-prod' \
+  'module.aks.azurerm_kubernetes_cluster.this'
+
+# Move storage account
+terraform state mv \
+  'azurerm_storage_account.tfer--stinsuranceaiprod' \
+  'module.storage.azurerm_storage_account.this'
+
+# Verify after all moves
+terraform plan
+# ✅ Expected: "No changes."
+```
+
+### Bulk Import with Script (Alternative)
+
+```powershell
+# Use the included PowerShell script for automated import
+.\scripts\import-resources.ps1 `
+  -Environment prod `
+  -SubscriptionId "your-subscription-id"
+
+# Output:
+# [1/8] Importing: module.resource_group.azurerm_resource_group.this
+#   ✅ Success
+# [2/8] Importing: module.networking.azurerm_virtual_network.this
+#   ✅ Success
+# ...
+# ✅ Succeeded: 8 | ❌ Failed: 0 | 📊 Total: 8
+```
+
+---
+
 ## 📄 License
 
 This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details.
